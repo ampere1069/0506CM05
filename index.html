@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>合約風險預警與管理機制導入</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* 全域字體大小放大 1.2 倍 (預設 16px -> 19.2px) */
+        html {
+            font-size: 19.2px; 
+        }
+
+        /* 全局字體設定 */
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #0f172a; /* 科技深藍底色 */
+            overflow: hidden; /* 由內部 slide 控制捲動 */
+        }
+
+        /* 滿版沈浸式與原生捲動 */
+        .slide {
+            position: absolute; /* 確保所有 slide 絕對疊加 */
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            overflow-y: auto; /* 將捲軸控制權交還給網頁內容 */
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.8s ease-in-out, visibility 0.8s ease-in-out;
+            z-index: 10;
+        }
+
+        .slide.active {
+            opacity: 1;
+            visibility: visible;
+            z-index: 20;
+        }
+
+        /* 液態玻璃卡片風格 (Glassmorphism) */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.15);
+            border-radius: 16px;
+            padding: 30px;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .glass-panel:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 40px 0 rgba(0, 0, 0, 0.25);
+        }
+
+        /* 標題毛玻璃特效 */
+        .glass-title-box {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        /* 按鈕毛玻璃特效 */
+        .glass-btn {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            transition: all 0.3s ease;
+        }
+        
+        .glass-btn:hover {
+            background: rgba(255, 255, 255, 0.25);
+            transform: scale(1.05);
+        }
+
+        /* 指定文字層級大小與顏色 (配合 1.2 倍放大) */
+        .card-title {
+            font-size: 36px; /* 原 30px * 1.2 */
+            font-weight: 700;
+            color: #ef4444; /* Tailwind red-500 */
+            margin-bottom: 16px;
+            line-height: 1.3;
+        }
+
+        .card-content {
+            font-size: 31px; /* 原 26px * 1.2 */
+            font-weight: 400;
+            color: #000000;
+            line-height: 1.6;
+        }
+
+        /* 動態流光背景 (用於內頁) */
+        .animated-bg {
+            background: linear-gradient(-45deg, #0f172a, #1e293b, #0f172a, #334155);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+        }
+
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.2); 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3); 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.5); 
+        }
+
+        /* ================= 願景圖專屬特效樣式 ================= */
+        /* 嚴格的 16:9 畫布容器，自動適配螢幕且永遠保持比例 */
+        .canvas-16-9 {
+            position: relative;
+            width: 100vw;
+            height: 56.25vw; /* 100 * 9 / 16 */
+            max-width: 177.7778vh; /* 100 * 16 / 9 */
+            max-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            /* 將原本的星空漸層移入 16:9 畫布內 */
+            background: radial-gradient(circle at center, #0f172a 0%, #000000 100%);
+            box-shadow: 0 0 50px rgba(0,0,0,0.8); /* 讓畫布邊緣與外部黑底更柔和融合 */
+        }
+
+        /* --- 視覺增強版：背景彗星/流星特效 (更明顯版) --- */
+        .comet {
+            position: absolute;
+            opacity: 0;
+            animation: comet-fall linear infinite;
+            z-index: 5; /* 放在星空背景之上，底圖與光環之下 */
+        }
+        
+        .comet-tail {
+            height: 3px; /* 增厚尾巴使其更明顯 */
+            border-radius: 3px;
+            position: relative;
+        }
+
+        /* 彗星頭部的高亮度能量核心 (放大與增強發光) */
+        .comet-tail::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 6px; /* 放大發光核心 */
+            height: 6px;
+            background: #ffffff;
+            border-radius: 50%;
+        }
+
+        /* 青色彗星系 (大幅增強漸層亮度與發光範圍) */
+        .comet-cyan {
+            background: linear-gradient(to right, transparent, rgba(34, 211, 238, 0.8) 40%, rgba(255, 255, 255, 1) 100%);
+            box-shadow: 0 0 10px rgba(34, 211, 238, 0.4); /* 尾巴本體的微發光 */
+        }
+        .comet-cyan::after {
+            box-shadow: 0 0 20px #ffffff, 0 0 45px #22d3ee, 0 0 75px #22d3ee; /* 極強光暈 */
+        }
+
+        /* 紫色彗星系 (大幅增強漸層亮度與發光範圍) */
+        .comet-purple {
+            background: linear-gradient(to right, transparent, rgba(168, 85, 247, 0.8) 40%, rgba(255, 255, 255, 1) 100%);
+            box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
+        }
+        .comet-purple::after {
+            box-shadow: 0 0 20px #ffffff, 0 0 45px #a855f7, 0 0 75px #a855f7;
+        }
+
+        @keyframes comet-fall {
+            0% {
+                transform: rotate(var(--angle)) translateX(-200px);
+                opacity: 0;
+            }
+            5% { /* 更快達到最高亮度 */
+                opacity: var(--max-opacity, 1);
+            }
+            80% { /* 保持最高亮度的時間延長，使其在畫面中更持久明顯 */
+                opacity: var(--max-opacity, 1);
+            }
+            100% {
+                transform: rotate(var(--angle)) translateX(max(150vw, 150vh));
+                opacity: 0;
+            }
+        }
+
+        /* 1. 外層基礎光環 - 緩慢旋轉 + 呼吸發光 */
+        .halo-outer {
+            position: absolute;
+            inset: 8%; /* 確保不超出底圖邊界 */
+            margin: auto;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            border-top-color: rgba(34, 211, 238, 0.6); /* 青色 */
+            border-right-color: rgba(232, 121, 249, 0.6); /* 粉紫 */
+            border-bottom-color: rgba(244, 114, 182, 0.6); /* 粉紅 */
+            border-left-color: rgba(56, 189, 248, 0.6); /* 天藍 */
+            animation: spin-right 8s linear infinite, breathe-glow 3s ease-in-out infinite alternate;
+            pointer-events: none;
+            z-index: 20;
+            mix-blend-mode: screen;
+        }
+
+        /* 2. 能量掃描光圈 - 快速旋轉的雷達高光效果 */
+        .halo-sweep {
+            position: absolute;
+            inset: 8%;
+            margin: auto;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-top-color: #ffffff;
+            border-right-color: #a855f7;
+            box-shadow: 0 -5px 25px rgba(255, 255, 255, 0.6); /* 模擬掃描光束的前端發光 */
+            animation: spin-right 2s linear infinite;
+            pointer-events: none;
+            z-index: 21;
+            mix-blend-mode: screen;
+        }
+
+        /* 3. 虛線精密儀表環 - 反向中速旋轉 */
+        .halo-scanner {
+            position: absolute;
+            inset: 11%;
+            margin: auto;
+            border-radius: 50%;
+            border: 1.5px dashed #22d3ee;
+            box-shadow: 0 0 10px rgba(34, 211, 238, 0.5), inset 0 0 5px rgba(34, 211, 238, 0.5);
+            animation: spin-left 12s linear infinite;
+            pointer-events: none;
+            z-index: 22;
+            mix-blend-mode: screen;
+            opacity: 0.8;
+        }
+
+        /* 4. 內層全像投影環 - 精確貼合圖片內部的機械圓環 */
+        .halo-inner {
+            position: absolute;
+            inset: 22%;
+            margin: auto;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            border-left-color: #7dd3fc;
+            border-right-color: #818cf8;
+            border-top-color: #2dd4bf;
+            animation: spin-left 6s linear infinite, breathe-glow 4s ease-in-out infinite alternate-reverse;
+            pointer-events: none;
+            z-index: 23;
+            mix-blend-mode: screen;
+        }
+
+        /* 5. 內層點狀脈衝環 - 帶來閃爍的數位感 */
+        .halo-inner-pulse {
+            position: absolute;
+            inset: 25%;
+            margin: auto;
+            border-radius: 50%;
+            border: 3px dotted #c084fc;
+            animation: spin-right 10s linear infinite, pulse-opacity 2s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 24;
+            mix-blend-mode: screen;
+        }
+
+        /* 6. 核心呼吸發光球體 */
+        .core-glow {
+            position: absolute;
+            inset: 0;
+            margin: auto;
+            width: 14%;
+            height: 14%;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(255,255,255,1) 0%, rgba(56,189,248,0.9) 40%, transparent 80%);
+            animation: pulse-core 2s ease-in-out infinite;
+            z-index: 30;
+            mix-blend-mode: screen;
+            pointer-events: none;
+        }
+
+        /* 7. 中心專案文字面板 */
+        .center-text-panel {
+            position: absolute;
+            inset: 0;
+            margin: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 40; /* 確保在所有光環之上 */
+            /* 加入一點液態玻璃質感，避免文字被中心強光吃掉 */
+            background: rgba(15, 5, 0, 0.4);
+            border-radius: 24px;
+            border: 1px solid rgba(255, 120, 80, 0.2);
+            box-shadow: 0 0 30px rgba(0,0,0,0.6), inset 0 0 20px rgba(255, 100, 50, 0.1);
+            backdrop-filter: blur(3px);
+            width: 45%; /* 維持寬度 */
+            height: 65%; /* 高度大幅縮減 (原為 80%)，確保絕對不超過外圍光環 */
+            padding: 1rem; /* 縮減內邊距留出更多空間給文字 */
+            /* 動畫設定：淡入並往上浮動，最後保持靜止 (forwards) */
+            opacity: 0;
+            transform: translateY(20px);
+            animation: text-fade-in 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.5s forwards;
+            pointer-events: auto;
+        }
+
+        .center-text-panel h1 {
+            font-size: 3.2rem; /* 標題字體維持極大 */
+            font-weight: 900;
+            color: #ffbba6; /* 對應願景圖的橘紅色調 */
+            text-shadow: 0 0 15px rgba(255, 100, 50, 0.9);
+            margin-bottom: 0.5rem; /* 大幅縮小與下方清單的間距 (原為 1.5rem) */
+            letter-spacing: 0.2em;
+            margin-left: 0.2em; /* 校正 letter-spacing 造成的視覺偏移 */
+        }
+
+        .center-text-panel ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem; /* 大幅縮小項目之間的行距 (原為 1.2rem) */
+            text-align: center;
+        }
+
+        .center-text-panel li {
+            font-size: 1.8rem; /* 內文字體微調，確保完美塞入縮小後的面板且不溢出 */
+            color: #e2e8f0;
+            letter-spacing: 0.15em;
+            text-shadow: 0 0 12px rgba(255, 255, 255, 0.8);
+            font-weight: 900; /* 字體極致粗 (900 Black) */
+            transition: all 0.3s ease;
+            white-space: nowrap; /* 強制不換行 */
+        }
+
+        .center-text-panel li:hover {
+            color: #ffffff;
+            text-shadow: 0 0 15px rgba(255, 255, 255, 1);
+            transform: scale(1.08); /* 游標懸停放大效果增強 */
+        }
+
+        /* 8. 左側彈出面板 (合約管理) */
+        .left-text-panel {
+            position: absolute;
+            top: 50%;
+            left: -38%; /* 大幅向左推移填補黑邊 */
+            transform: translateY(-50%) translateX(-30px);
+            opacity: 0;
+            pointer-events: none;
+            z-index: 45;
+            background: rgba(0, 15, 25, 0.6); /* 呼應左側的青藍色玻璃底板 */
+            border-radius: 20px;
+            border: 1px solid rgba(34, 211, 238, 0.3);
+            border-right: 4px solid rgba(34, 211, 238, 0.8); /* 右側加粗邊框，模擬連接至中心的科技感 */
+            box-shadow: 0 0 25px rgba(0,0,0,0.8), inset 0 0 15px rgba(34, 211, 238, 0.15);
+            backdrop-filter: blur(5px);
+            padding: 1.5rem 2.5rem;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        .left-text-panel.active {
+            opacity: 1;
+            transform: translateY(-50%) translateX(0);
+        }
+
+        .left-text-panel h2 {
+            font-size: 2.2rem;
+            font-weight: 900;
+            color: #67e8f9; /* 青色調 */
+            text-shadow: 0 0 15px rgba(34, 211, 238, 0.8);
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.15em;
+            white-space: nowrap;
+            border-bottom: 1px solid rgba(34, 211, 238, 0.4);
+            padding-bottom: 0.8rem;
+            text-align: center;
+        }
+
+        .left-text-panel ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+        }
+
+        .left-text-panel li {
+            font-size: 1.6rem;
+            color: #e2e8f0;
+            letter-spacing: 0.1em;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+            font-weight: 900;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        .left-text-panel li:hover {
+            color: #ffffff;
+            text-shadow: 0 0 15px #22d3ee;
+            transform: scale(1.05);
+        }
+
+        /* 9. 右側彈出面板 (品質管理) - 改為橘色系與左側區別 */
+        .right-text-panel {
+            position: absolute;
+            top: 50%;
+            right: -38%; /* 與左側對稱位移 */
+            transform: translateY(-50%) translateX(30px); /* 從右側滑入 */
+            opacity: 0;
+            pointer-events: none;
+            z-index: 45;
+            background: rgba(25, 10, 0, 0.6); /* 稍微偏暖的底色 */
+            border-radius: 20px;
+            border: 1px solid rgba(251, 146, 60, 0.3); /* 橘色邊框 */
+            border-left: 4px solid rgba(251, 146, 60, 0.8); /* 左側加粗橘色邊框 */
+            box-shadow: 0 0 25px rgba(0,0,0,0.8), inset 0 0 15px rgba(251, 146, 60, 0.15); /* 橘色內發光 */
+            backdrop-filter: blur(5px);
+            padding: 1.5rem 2.5rem;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        .right-text-panel.active {
+            opacity: 1;
+            transform: translateY(-50%) translateX(0);
+        }
+
+        .right-text-panel h2 {
+            font-size: 2.2rem;
+            font-weight: 900;
+            color: #fdba74; /* 橘色字體 */
+            text-shadow: 0 0 15px rgba(251, 146, 60, 0.8); /* 橘色文字發光 */
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.15em;
+            white-space: nowrap;
+            border-bottom: 1px solid rgba(251, 146, 60, 0.4); /* 橘色底線 */
+            padding-bottom: 0.8rem;
+            text-align: center;
+        }
+
+        .right-text-panel ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+        }
+
+        .right-text-panel li {
+            font-size: 1.6rem;
+            color: #e2e8f0;
+            letter-spacing: 0.1em;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+            font-weight: 900;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        .right-text-panel li:hover {
+            color: #ffffff;
+            text-shadow: 0 0 15px #fb923c; /* 橘色懸停發光 */
+            transform: scale(1.05);
+        }
+
+        /* --- 動畫關鍵影格 (包含原有的與願景圖的) --- */
+        @keyframes breathing-light {
+            0% { text-shadow: 0 0 10px #38bdf8, 0 0 20px #38bdf8, 0 0 30px #38bdf8; opacity: 0.8; transform: scale(1); }
+            50% { text-shadow: 0 0 20px #38bdf8, 0 0 40px #0284c7, 0 0 60px #0284c7, 0 0 80px #0284c7; opacity: 1; transform: scale(1.02); }
+            100% { text-shadow: 0 0 10px #38bdf8, 0 0 20px #38bdf8, 0 0 30px #38bdf8; opacity: 0.8; transform: scale(1); }
+        }
+
+        @keyframes spin-right {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        @keyframes spin-left {
+            0% { transform: rotate(360deg); }
+            100% { transform: rotate(0deg); }
+        }
+
+        @keyframes breathe-glow {
+            0% { 
+                box-shadow: 0 0 10px rgba(34, 211, 238, 0.2), inset 0 0 10px rgba(232, 121, 249, 0.2); 
+            }
+            100% { 
+                box-shadow: 0 0 30px rgba(34, 211, 238, 0.7), inset 0 0 25px rgba(232, 121, 249, 0.7); 
+            }
+        }
+
+        @keyframes pulse-opacity {
+            0%, 100% { opacity: 0.3; transform: scale(0.98); }
+            50% { opacity: 1; transform: scale(1.02); box-shadow: 0 0 15px #c084fc; }
+        }
+
+        @keyframes pulse-core {
+            0%, 100% { 
+                transform: scale(0.9); 
+                opacity: 0.8; 
+                box-shadow: 0 0 20px 5px rgba(56, 189, 248, 0.4);
+            }
+            50% { 
+                transform: scale(1.4); 
+                opacity: 1; 
+                box-shadow: 0 0 45px 15px rgba(56, 189, 248, 0.9), 0 0 70px 25px rgba(255, 255, 255, 0.6);
+            }
+        }
+
+        @keyframes text-fade-in {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body class="fixed inset-0 text-white">
+
+    <!-- 頁碼標示 (移至右上角避免被底部裁切) -->
+    <div class="fixed top-6 right-6 z-50">
+        <span id="page-indicator" class="glass-btn px-4 py-2 rounded-full font-bold shadow-lg text-lg">1 / 14</span>
+    </div>
+
+    <!-- 左右切換按鈕 (置中於畫面兩側，確保永遠可見且可點擊) -->
+    <button class="fixed top-1/2 left-4 z-50 -translate-y-1/2 glass-btn w-14 h-14 rounded-full flex items-center justify-center text-2xl shadow-xl hover:scale-110 transition-all cursor-pointer" onclick="prevSlide()">
+        <i class="fas fa-chevron-left"></i>
+    </button>
+    <button class="fixed top-1/2 right-4 z-50 -translate-y-1/2 glass-btn w-14 h-14 rounded-full flex items-center justify-center text-2xl shadow-xl hover:scale-110 transition-all cursor-pointer" onclick="nextSlide()">
+        <i class="fas fa-chevron-right"></i>
+    </button>
+
+    <!-- PPT 容器 -->
+    <div id="presentation-container" class="w-full h-full relative">
+
+        <!-- Slide 1：封面頁 -->
+        <div class="slide active bg-black overflow-hidden flex items-center justify-center">
+            <!-- 全螢幕主標題 Banner (滿版底圖) -->
+            <video autoplay loop muted playsinline class="absolute inset-0 w-full h-full object-cover object-center opacity-90">
+                <source src="https://ampere1069.github.io/videos/799395862.346576.mp4" type="video/mp4">
+            </video>
+            <!-- 底部中央毛玻璃標題 -->
+            <div class="absolute bottom-12 left-1/2 -translate-x-1/2 z-10 glass-title-box px-12 py-6 rounded-3xl w-11/12 max-w-5xl text-center shadow-2xl">
+                <h1 class="text-4xl md:text-5xl font-bold tracking-wider text-white">合約風險預警與管理機制導入</h1>
+            </div>
+        </div>
+
+        <!-- Slide 2：願景圖 (新增) -->
+        <div class="slide bg-black overflow-hidden flex items-center justify-center">
+            <div class="canvas-16-9">
+                
+                <!-- --- 極致強化版：高科技彗星/流星雨特效 --- -->
+                <!-- z-[5] 將其置於星空背景之上，但維持在底圖與面板之後 -->
+                <div class="absolute inset-0 z-[5] pointer-events-none overflow-hidden">
+                    
+                    <!-- 【主要群】青色彗星：從右上飛往左下 (全面調高透明度，尾跡加長) -->
+                    <div class="comet" style="top: -10%; left: 80%; --angle: 145deg; animation-duration: 4s; animation-delay: 0s; --max-opacity: 1;">
+                        <div class="comet-tail comet-cyan" style="width: 250px;"></div>
+                    </div>
+                    <div class="comet" style="top: 20%; left: 110%; --angle: 160deg; animation-duration: 10s; animation-delay: 2s; --max-opacity: 0.85;">
+                        <div class="comet-tail comet-cyan" style="width: 450px;"></div>
+                    </div>
+                    <div class="comet" style="top: 50%; left: 120%; --angle: 150deg; animation-duration: 3s; animation-delay: 5s; --max-opacity: 1;">
+                        <div class="comet-tail comet-cyan" style="width: 150px;"></div>
+                    </div>
+                    <div class="comet" style="top: 5%; left: 60%; --angle: 135deg; animation-duration: 5.5s; animation-delay: 1.5s; --max-opacity: 0.95;">
+                        <div class="comet-tail comet-cyan" style="width: 300px;"></div>
+                    </div>
+                    <div class="comet" style="top: 80%; left: 110%; --angle: 165deg; animation-duration: 7s; animation-delay: 3.5s; --max-opacity: 0.9;">
+                        <div class="comet-tail comet-cyan" style="width: 200px;"></div>
+                    </div>
+                    <div class="comet" style="top: 30%; left: 90%; --angle: 155deg; animation-duration: 2.5s; animation-delay: 8s; --max-opacity: 1;">
+                        <div class="comet-tail comet-cyan" style="width: 120px;"></div>
+                    </div>
+                    <div class="comet" style="top: -5%; left: 100%; --angle: 148deg; animation-duration: 8s; animation-delay: 0.5s; --max-opacity: 0.8;">
+                        <div class="comet-tail comet-cyan" style="width: 380px;"></div>
+                    </div>
+                    <div class="comet" style="top: 70%; left: 100%; --angle: 158deg; animation-duration: 4.5s; animation-delay: 6.5s; --max-opacity: 0.9;">
+                        <div class="comet-tail comet-cyan" style="width: 220px;"></div>
+                    </div>
+                    <div class="comet" style="top: 40%; left: 130%; --angle: 162deg; animation-duration: 12s; animation-delay: 4s; --max-opacity: 0.7;">
+                        <div class="comet-tail comet-cyan" style="width: 400px;"></div>
+                    </div>
+                    <div class="comet" style="top: 15%; left: 75%; --angle: 140deg; animation-duration: 3s; animation-delay: 7s; --max-opacity: 1;">
+                        <div class="comet-tail comet-cyan" style="width: 160px;"></div>
+                    </div>
+
+                    <!-- 【次要群】紫色彗星：左上飛往右下交錯 (同樣大幅增強亮度與長度) -->
+                    <div class="comet" style="top: -20%; left: -10%; --angle: 35deg; animation-duration: 4.5s; animation-delay: 3s; --max-opacity: 0.95;">
+                        <div class="comet-tail comet-purple" style="width: 220px;"></div>
+                    </div>
+                    <div class="comet" style="top: 10%; left: -20%; --angle: 25deg; animation-duration: 8s; animation-delay: 6s; --max-opacity: 0.85;">
+                        <div class="comet-tail comet-purple" style="width: 300px;"></div>
+                    </div>
+                    <div class="comet" style="top: 40%; left: -10%; --angle: 15deg; animation-duration: 3.5s; animation-delay: 1s; --max-opacity: 1;">
+                        <div class="comet-tail comet-purple" style="width: 150px;"></div>
+                    </div>
+                    <div class="comet" style="top: -5%; left: 10%; --angle: 45deg; animation-duration: 6s; animation-delay: 8.5s; --max-opacity: 0.9;">
+                        <div class="comet-tail comet-purple" style="width: 250px;"></div>
+                    </div>
+                    <div class="comet" style="top: 25%; left: -5%; --angle: 30deg; animation-duration: 10s; animation-delay: 2.5s; --max-opacity: 0.75;">
+                        <div class="comet-tail comet-purple" style="width: 350px;"></div>
+                    </div>
+
+                </div>
+
+                <!-- 底圖 -->
+                <img src="https://ampere1069.github.io/videos/TEST.png" 
+                     alt="TEST Background" 
+                     class="absolute inset-0 w-full h-full object-contain z-10 drop-shadow-[0_0_20px_rgba(255,255,255,0.15)]" />
+
+                <!-- 特效容器，強制為完美正方形並貼合高度 -->
+                <div class="absolute h-full aspect-square z-20 pointer-events-none">
+                    
+                    <!-- 1. 外層呼吸光環 -->
+                    <div class="halo-outer"></div>
+                    
+                    <!-- 2. 雷達掃描高光環 -->
+                    <div class="halo-sweep"></div>
+                    
+                    <!-- 3. 虛線精密儀表環 -->
+                    <div class="halo-scanner"></div>
+
+                    <!-- 4. 內層全像投影環 -->
+                    <div class="halo-inner"></div>
+                    
+                    <!-- 5. 內層點狀脈衝環 -->
+                    <div class="halo-inner-pulse"></div>
+
+                    <!-- 6. 中心高亮度呼吸發光球 -->
+                    <div class="core-glow"></div>
+                    
+                    <!-- 7. 中心專案字幕面板 (載入後淡入並保持靜止) -->
+                    <div class="center-text-panel">
+                        <h1>專案</h1>
+                        <ul>
+                            <li>整合管理</li>
+                            <li>範疇管理</li>
+                            <li>時程管理</li>
+                            <li>成本管理</li>
+                            <li>人力資源管理</li>
+                            <li>溝通管理</li>
+                            <li>風險管理</li>
+                            <li>採購管理</li>
+                            <li>利益關係人參與</li>
+                        </ul>
+                    </div>
+
+                    <!-- 左側區域：按鈕與面板 -->
+                    <!-- 8. 左上角專屬按鈕 (合約管理) -->
+                    <button id="contractBtn" onclick="toggleLeftPanel()" class="absolute top-[12%] left-[-38%] z-50 text-cyan-300 hover:text-white transition-all duration-300 flex items-center justify-center tracking-widest text-xl font-bold backdrop-blur-md bg-cyan-900/40 px-5 py-2 rounded-lg border border-cyan-400/50 hover:shadow-[0_0_20px_rgba(34,211,238,0.8)] hover:bg-cyan-800/60 cursor-pointer pointer-events-auto outline-none">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400 mr-2 animate-pulse"></span>
+                        合約管理
+                    </button>
+
+                    <!-- 9. 左側彈出字幕面板 (預設隱藏) -->
+                    <div id="leftPanel" class="left-text-panel pointer-events-auto">
+                        <h2>合約管理</h2>
+                        <ul>
+                            <li>議題偵測</li>
+                            <li>爭議處理</li>
+                            <li>訴訟/仲裁</li>
+                        </ul>
+                    </div>
+
+                    <!-- 右側區域：按鈕與面板 -->
+                    <!-- 10. 右上角專屬按鈕 (品質管理) - 橘色系設定 -->
+                    <button id="qualityBtn" onclick="toggleRightPanel()" class="absolute top-[12%] right-[-38%] z-50 text-orange-300 hover:text-white transition-all duration-300 flex items-center justify-center tracking-widest text-xl font-bold backdrop-blur-md bg-orange-900/40 px-5 py-2 rounded-lg border border-orange-400/50 hover:shadow-[0_0_20px_rgba(251,146,60,0.8)] hover:bg-orange-800/60 cursor-pointer pointer-events-auto outline-none">
+                        <span class="w-2 h-2 rounded-full bg-orange-400 mr-2 animate-pulse"></span>
+                        品質管理
+                    </button>
+
+                    <!-- 11. 右側彈出字幕面板 (預設隱藏) -->
+                    <div id="rightPanel" class="right-text-panel pointer-events-auto">
+                        <h2>品質管理</h2>
+                        <ul>
+                            <li>預防行動</li>
+                            <li>稽核行動</li>
+                            <li>矯正行動</li>
+                        </ul>
+                    </div>
+
+                </div>
+
+                <!-- 右下角公司 LOGO (保留在 16:9 畫布內，確保定位完美跟隨版面) -->
+                <img src="https://i.urusai.cc/HQAkd.png" alt="Company Logo" class="absolute bottom-4 right-6 md:bottom-8 md:right-10 z-50 h-[35px] md:h-11 object-contain opacity-80 hover:opacity-100 transition-opacity duration-300">
+
+                <!-- 底部裝飾性文字 (科幻電影感) -->
+                <div class="absolute bottom-10 z-50 flex flex-col items-center opacity-70 tracking-[0.3em]">
+                    <div class="text-xs text-cyan-500 font-mono animate-pulse">SYSTEM ONLINE</div>
+                    <div class="text-[10px] text-gray-500 mt-2">IMMERSIVE MODE ACTIVE</div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Slide 3：報告目的與戰略背景 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">為何此時需要升級合約管理機制？</h2>
+            <div class="flex-1 grid grid-cols-1 md:grid-cols-3 gap-8 items-center max-w-7xl mx-auto w-full">
+                <div class="glass-panel h-full flex flex-col justify-center">
+                    <i class="fas fa-exchange-alt text-4xl text-red-500 mb-4 text-center"></i>
+                    <h3 class="card-title text-center">角色轉變</h3>
+                    <p class="card-content">公司正由專業分包商轉型為 <b>Tier 1 統包商</b>，面臨的介面與風險暴露倍增。</p>
+                </div>
+                <div class="glass-panel h-full flex flex-col justify-center">
+                    <i class="fas fa-search-minus text-4xl text-red-500 mb-4 text-center"></i>
+                    <h3 class="card-title text-center">管理斷層</h3>
+                    <p class="card-content">現行爭議多在「爆發後」才緊急處理，缺乏在公文往來期間的<b>早期預警能力</b>。</p>
+                </div>
+                <div class="glass-panel h-full flex flex-col justify-center">
+                    <i class="fas fa-network-wired text-4xl text-red-500 mb-4 text-center"></i>
+                    <h3 class="card-title text-center">跨區統合</h3>
+                    <p class="card-content">需統一全台（高、中、桃、北）管理語言與標準，確保總部具備<b>全局風險可見性</b>。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 4：機制導入要解決的關鍵風險 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">現行痛點與潛在財務衝擊</h2>
+            <div class="flex-1 flex flex-col gap-8 max-w-5xl mx-auto w-full justify-center">
+                <div class="glass-panel flex items-center gap-6">
+                    <div class="bg-red-100 p-6 rounded-full shrink-0"><i class="fas fa-user-injured text-4xl text-red-500"></i></div>
+                    <div class="w-full">
+                        <h3 class="card-title">漏接風險</h3>
+                        <div class="card-content space-y-3 leading-tight">
+                            <p>1. PM工作忙及會議太多，無暇每份文件都能兼顧。</p>
+                            <p>2. 文管中心無法明確分辨議題嚴重性。</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-panel flex items-center gap-6">
+                    <div class="bg-red-100 p-6 rounded-full shrink-0"><i class="fas fa-folder-open text-4xl text-red-500"></i></div>
+                    <div>
+                        <h3 class="card-title">舉證不利</h3>
+                        <p class="card-content">缺乏統一的「衍生費用」與「工期展延」標準化資料夾蒐證架構，談判時缺乏籌碼。</p>
+                    </div>
+                </div>
+                <div class="glass-panel flex items-center gap-6 border-l-8 border-l-red-500">
+                    <div class="bg-red-100 p-6 rounded-full shrink-0"><i class="fas fa-chart-line text-4xl text-red-500"></i></div>
+                    <div>
+                        <h3 class="card-title">衝擊量化</h3>
+                        <p class="card-content text-red-700 font-bold">單一高風險（H級）議題可能造成 500 萬以上財務損失或 14 日以上延誤。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 5：核心流程概述（流程圖文字版） -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">全生命週期風險防堵機制</h2>
+            <div class="flex-1 flex flex-col md:flex-row gap-4 items-stretch justify-center max-w-7xl mx-auto w-full">
+                
+                <div class="glass-panel flex-1 text-center w-full relative flex flex-col justify-center min-h-[320px]">
+                    <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-red-500 text-white w-14 h-14 rounded-full flex items-center justify-center text-3xl font-bold border-4 border-slate-800">1</div>
+                    <h3 class="card-title mt-4" style="font-size: 43px;">主動偵測</h3>
+                    <p class="card-content" style="font-size: 29px; line-height: 1.6;">每日公文 / 會議 / PMIS系統<br>關鍵字篩選</p>
+                </div>
+
+                <div class="flex items-center justify-center">
+                    <i class="fas fa-chevron-right text-5xl text-cyan-400 rotate-90 md:rotate-0"></i>
+                </div>
+
+                <div class="glass-panel flex-1 text-center w-full relative flex flex-col justify-center min-h-[320px]">
+                    <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-red-500 text-white w-14 h-14 rounded-full flex items-center justify-center text-3xl font-bold border-4 border-slate-800">2</div>
+                    <h3 class="card-title mt-4" style="font-size: 43px;">分級通報</h3>
+                    <p class="card-content" style="font-size: 29px; line-height: 1.6;">劃分 H/M/L 級<br>H級 24 小時內通報高層</p>
+                </div>
+
+                <div class="flex items-center justify-center">
+                    <i class="fas fa-chevron-right text-5xl text-cyan-400 rotate-90 md:rotate-0"></i>
+                </div>
+
+                <div class="glass-panel flex-1 text-center w-full relative flex flex-col justify-center min-h-[320px]">
+                    <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-red-500 text-white w-14 h-14 rounded-full flex items-center justify-center text-3xl font-bold border-4 border-slate-800">3</div>
+                    <h3 class="card-title mt-4" style="font-size: 43px;">動態轉換</h3>
+                    <p class="card-content" style="font-size: 29px; line-height: 1.6;">達到爭議條件時<br>主辦權由 PM 移轉至合約管理組</p>
+                </div>
+
+                <div class="flex items-center justify-center">
+                    <i class="fas fa-chevron-right text-5xl text-cyan-400 rotate-90 md:rotate-0"></i>
+                </div>
+
+                <div class="glass-panel flex-1 text-center w-full relative flex flex-col justify-center min-h-[320px]">
+                    <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-red-500 text-white w-14 h-14 rounded-full flex items-center justify-center text-3xl font-bold border-4 border-slate-800">4</div>
+                    <h3 class="card-title mt-4" style="font-size: 43px;">索賠處理</h3>
+                    <p class="card-content" style="font-size: 29px; line-height: 1.6;">合約管理組資源介入<br>啟動 Claim 或爭議解決程序</p>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Slide 6：合約管理組概念說明 -->
+        <div class="slide animated-bg flex flex-col overflow-hidden">
+            <!-- Banner 區塊 -->
+            <div class="w-full h-[35vh] min-h-[250px] relative flex items-center justify-center shrink-0">
+                <div class="absolute inset-0 bg-cover bg-center z-0 opacity-20" style="background-image: url('https://raw.githubusercontent.com/hexschool/HTMLHWSource/master/singlePage/banner.png');"></div>
+                <div class="absolute inset-0 bg-gradient-to-t from-[#0f172a] to-transparent z-10"></div>
+                <div class="w-full max-w-[1920px] px-6 mx-auto relative z-20 flex justify-center">
+                     <h1 class="text-5xl md:text-6xl font-bold tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400 drop-shadow-lg text-center">
+                         合約管理組概念說明
+                     </h1>
+                </div>
+            </div>
+
+            <!-- Content 區塊 (課程列表 -> 紅黃綠燈) -->
+            <div class="content flex-1 w-full max-w-7xl mx-auto px-12 md:px-20 py-8 relative z-20 flex flex-col justify-center">
+                <div class="course grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch h-full">
+                     
+                    <!-- 項目 1 : 紅燈 -->
+                    <div class="course-item group bg-white/80 backdrop-blur-lg border border-white/80 rounded-3xl p-8 hover:-translate-y-2 transition-all duration-500 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] hover:shadow-red-500/30 flex flex-col items-center text-center">
+                        <div class="w-32 h-32 mb-6 rounded-2xl overflow-hidden bg-white/80 border border-white/80 group-hover:scale-110 transition-transform duration-500 shrink-0">
+                            <video src="https://ampere1069.github.io/videos/red.mp4" autoplay loop muted playsinline class="w-full h-full object-cover"></video>
+                        </div>
+                        <h2 class="text-[28px] font-bold mb-4 text-[#000080]">紅燈 (已發生/履約爭議)</h2>
+                        <div class="text-black text-[22px] leading-relaxed font-bold text-left w-full space-y-4">
+                            <div>
+                                <strong>定義：</strong>確定事實(如EOT申請、正式索賠)。
+                            </div>
+                            <div>
+                                <strong>策略：</strong>「契約執行」-直接依據契約條款處理。
+                            </div>
+                        </div>
+                    </div>
+     
+                    <!-- 項目 2 : 黃燈 -->
+                    <div class="course-item group bg-white/80 backdrop-blur-lg border border-white/80 rounded-3xl p-8 hover:-translate-y-2 transition-all duration-500 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] hover:shadow-yellow-500/30 flex flex-col items-center text-center">
+                        <div class="w-32 h-32 mb-6 rounded-2xl overflow-hidden bg-white/80 border border-white/80 group-hover:scale-110 transition-transform duration-500 shrink-0">
+                            <video src="https://ampere1069.github.io/videos/yellow.mov" autoplay loop muted playsinline class="w-full h-full object-cover"></video>
+                        </div>
+                        <h2 class="text-[28px] font-bold mb-4 text-[#000080]">黃燈 (潛在風險/爭議準備)</h2>
+                        <div class="text-black text-[22px] leading-relaxed font-bold text-left w-full space-y-4">
+                            <div>
+                                <strong>定義：</strong>事件已發生但未升級。
+                            </div>
+                            <div>
+                                <strong>策略：</strong>
+                                <ol class="list-decimal pl-7 mt-2 space-y-2">
+                                    <li>「溝通協調」-透過談判將風險壓回綠燈。</li>
+                                    <li>專案保持監控。</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+     
+                    <!-- 項目 3 : 綠燈 -->
+                    <div class="course-item group bg-white/80 backdrop-blur-lg border border-white/80 rounded-3xl p-8 hover:-translate-y-2 transition-all duration-500 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] hover:shadow-green-500/30 flex flex-col items-center text-center">
+                        <div class="w-32 h-32 mb-6 rounded-2xl overflow-hidden bg-white/80 border border-white/80 group-hover:scale-110 transition-transform duration-500 shrink-0">
+                            <video src="https://ampere1069.github.io/videos/green.mov" autoplay loop muted playsinline class="w-full h-full object-cover"></video>
+                        </div>
+                        <h2 class="text-[28px] font-bold mb-4 text-[#000080]">綠燈 (正常運作)</h2>
+                        <div class="text-black text-[22px] leading-relaxed font-bold text-left w-full space-y-4">
+                            <div>
+                                <strong>定義：</strong>正常運作 (Routine Operations)。
+                            </div>
+                            <div>
+                                <strong>行動：</strong>常規資料收集與歸檔。
+                            </div>
+                        </div>
+                    </div>
+     
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 7：合約管理議題升級與處理階梯 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-10 text-center text-cyan-300">合約管理議題升級與處理階梯</h2>
+            <div class="flex-1 flex w-full max-w-[1600px] mx-auto items-stretch justify-center">
+                <div class="glass-panel w-full h-full relative flex px-8 py-8">
+                    
+                    <div class="w-36 flex flex-col justify-between items-end pr-6 border-r-[4px] border-black/40 text-2xl font-bold pb-20 pt-4">
+                        <span class="text-black text-right mt-2 leading-relaxed tracking-widest text-[28px]">早期預防<br><span class="text-2xl font-normal opacity-80">(源頭)</span></span>
+                        <span class="text-black text-right mb-2 leading-relaxed tracking-widest text-[28px]">爭議處理<br><span class="text-2xl font-normal opacity-80">(末端)</span></span>
+                    </div>
+
+                    <div class="flex-1 relative flex flex-col justify-between pl-8 pb-20 pt-4">
+                        
+                        <div class="w-full flex-1 flex flex-col justify-between relative z-10">
+                            <div class="w-[450px] bg-red-600 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[0%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">合約條款規劃</div>
+                            <div class="w-[450px] bg-orange-500 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[7%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">公文審視與把關</div>
+                            <div class="w-[450px] bg-yellow-500 text-black text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[14%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">議題主動偵測</div>
+                            <div class="w-[450px] bg-emerald-500 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[21%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">議題分級 (H / M / L)</div>
+                            <div class="w-[450px] bg-blue-600 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[28%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">爭議主辦 (角色轉換)</div>
+                            <div class="w-[450px] bg-cyan-500 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[35%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">索賠 (Claim) 撰擬</div>
+                            <div class="w-[450px] bg-slate-500 text-white text-center py-4 rounded-xl font-bold text-3xl shadow-xl ml-[42%] transform transition hover:-translate-y-1 hover:shadow-2xl flex items-center justify-center">訴訟與仲裁程序</div>
+                        </div>
+
+                        <div class="absolute right-4 top-[35%] flex items-center gap-4 z-20">
+                            <div class="w-12 h-0 border-t-[4px] border-dashed border-black"></div>
+                            <span class="text-[30px] font-bold text-black drop-shadow-sm tracking-wider leading-snug">將風險阻絕於<br>公文往來初期</span>
+                        </div>
+
+                        <div class="absolute right-4 bottom-[20%] flex items-center gap-4 z-20">
+                            <div class="w-12 h-0 border-t-[4px] border-dashed border-black"></div>
+                            <span class="text-[30px] font-bold text-black drop-shadow-sm tracking-wider leading-snug">律師函、<br>法定主張與談判</span>
+                        </div>
+
+                        <div class="absolute bottom-0 left-0 w-full border-t-[4px] border-black/40 flex justify-between items-start pt-6 font-bold text-2xl px-8">
+                            <span class="text-black tracking-widest text-[28px]">較早</span>
+                            <span class="text-black tracking-widest text-[28px]">較晚</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 8：議題分級與通報標準 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">議題分級與通報標準 (H / M / L)</h2>
+            <div class="flex-1 flex flex-col justify-center gap-8 max-w-7xl mx-auto w-full">
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+                    <!-- H 級 -->
+                    <div class="glass-panel border-t-8 border-t-red-600 relative overflow-hidden h-full flex flex-col justify-center min-h-[450px]">
+                        <div class="absolute -right-4 -top-4 bg-red-100 text-red-600 w-28 h-28 rounded-full flex items-center justify-center text-6xl font-bold opacity-30">H</div>
+                        <h3 class="card-title text-red-600 mb-4" style="font-size: 47px;">High (H 級)</h3>
+                        <div>
+                            <div class="mb-6 font-bold text-red-900 bg-red-100 p-3 rounded inline-block" style="font-size: 28px;">24小時內通報：合約經理→副總→楊總</div>
+                        </div>
+                        <ul class="list-disc pl-8 card-content space-y-4" style="font-size: 40px; line-height: 1.5;">
+                            <li>財務衝擊 <b>≥ 500萬</b></li>
+                            <li>工期影響 <b>≥ 14日</b></li>
+                            <li>對業主關係有嚴重傷害</li>
+                        </ul>
+                    </div>
+
+                    <!-- M 級 -->
+                    <div class="glass-panel border-t-8 border-t-orange-500 relative overflow-hidden h-full flex flex-col justify-center min-h-[450px]">
+                        <div class="absolute -right-4 -top-4 bg-orange-100 text-orange-600 w-28 h-28 rounded-full flex items-center justify-center text-6xl font-bold opacity-30">M</div>
+                        <h3 class="card-title text-orange-500 mb-4" style="font-size: 47px;">Medium (M 級)</h3>
+                        <div>
+                            <div class="mb-6 font-bold text-orange-900 bg-orange-100 p-3 rounded inline-block" style="font-size: 28px;">3工作日內通報：合約經理 + 區域經理</div>
+                        </div>
+                        <ul class="list-disc pl-8 card-content space-y-4" style="font-size: 40px; line-height: 1.5;">
+                            <li>財務衝擊 <b>100~500萬</b></li>
+                            <li>工期影響 <b>3~14日</b></li>
+                            <li>局部品質爭議</li>
+                        </ul>
+                    </div>
+
+                    <!-- L 級 -->
+                    <div class="glass-panel border-t-8 border-t-green-500 relative overflow-hidden h-full flex flex-col justify-center min-h-[450px]">
+                        <div class="absolute -right-4 -top-4 bg-green-100 text-green-600 w-28 h-28 rounded-full flex items-center justify-center text-6xl font-bold opacity-30">L</div>
+                        <h3 class="card-title text-green-500 mb-4" style="font-size: 47px;">Low (L 級)</h3>
+                        <div>
+                            <div class="mb-6 font-bold text-green-900 bg-green-100 p-3 rounded inline-block" style="font-size: 28px;">下一次例會通報：區域經理/PM</div>
+                        </div>
+                        <ul class="list-disc pl-8 card-content space-y-4" style="font-size: 40px; line-height: 1.5;">
+                            <li>輕微延誤</li>
+                            <li>文件往來細節</li>
+                            <li>可於例會中解決之議題</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- 跳級規則 -->
+                <div class="glass-panel !bg-slate-800/90 text-white border-l-8 border-l-cyan-400 mt-2 flex items-center gap-6">
+                    <i class="fas fa-exclamation-triangle text-5xl text-yellow-400"></i>
+                    <div>
+                        <h3 class="text-2xl font-bold text-cyan-300 mb-2">跳級規則 (Watch List)</h3>
+                        <p class="text-xl leading-relaxed">若同一專案於 30 日內累計 <b class="text-red-400">≥ 3件 M級議題</b> 或 <b class="text-red-400">≥ 1件 H級議題</b>，將無條件升級為「案件觀察名單」，由合約管理組強制列管複查。</p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Slide 9：職能介面與動態權責轉換 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">建立不漏接的「主協辦動態轉換」網</h2>
+            <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-8 max-w-6xl mx-auto w-full">
+                
+                <div class="glass-panel flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <i class="fas fa-comments text-3xl text-blue-500"></i>
+                            <h3 class="card-title mb-0">議題階段 (Issue)</h3>
+                        </div>
+                        <p class="card-content mb-4">尚在合約條文解讀、事實認定與非正式溝通階段。</p>
+                        <ul class="list-none space-y-2 card-content">
+                            <li><i class="fas fa-check text-green-600 mr-2"></i><b>主辦：PM</b> (負責溝通與技術)</li>
+                            <li><i class="fas fa-hands-helping text-orange-500 mr-2"></i><b>協辦：合約組</b> (合約解讀與風險評估)</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="glass-panel flex flex-col justify-between border-l-8 border-l-red-500">
+                    <div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <i class="fas fa-gavel text-3xl text-red-500"></i>
+                            <h3 class="card-title mb-0">爭議階段 (Dispute)</h3>
+                        </div>
+                        <p class="card-content mb-4">他方已書面主張權益，或本公司決定提出書面索賠。</p>
+                        <ul class="list-none space-y-2 card-content">
+                            <li><i class="fas fa-check text-green-600 mr-2"></i><b>主辦：合約組</b> (接手對外發言與攻防)</li>
+                            <li><i class="fas fa-hands-helping text-orange-500 mr-2"></i><b>協辦：PM</b> (退居幕後提供事實證據)</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="glass-panel md:col-span-2 flex items-center gap-6 bg-gradient-to-r from-white/90 to-blue-50/90">
+                    <i class="fas fa-link text-5xl text-blue-600"></i>
+                    <div>
+                        <h3 class="card-title">無縫接軌原則</h3>
+                        <p class="card-content">轉換前需對齊口徑，不可暗中斷交，必須維持既有溝通管道以確保業主關係穩定。</p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Slide 10：導入所需資源與基礎建設 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">資源配置與系統賦能</h2>
+            <div class="flex-1 flex flex-col gap-6 max-w-5xl mx-auto w-full justify-center">
+                <div class="glass-panel flex items-start gap-6">
+                    <i class="fas fa-users-cog text-5xl text-red-500 mt-2"></i>
+                    <div>
+                        <h3 class="card-title">組織編制</h3>
+                        <p class="card-content">落實「中央集中、地區執行」架構。為確保防線穩固，<b>重大專案需派駐專職合約人員</b>，向總部合約經理直接報告。</p>
+                    </div>
+                </div>
+                <div class="glass-panel flex items-start gap-6">
+                    <i class="fas fa-server text-5xl text-red-500 mt-2"></i>
+                    <div>
+                        <h3 class="card-title">系統架構</h3>
+                        <p class="card-content">建立標準化合約管理資料夾目錄，涵蓋：<b>EOT(工期展延)、契約變更、衍生費用 14 項標準會計科目</b>，確保全台舉證格式一致。</p>
+                    </div>
+                </div>
+                <div class="glass-panel flex items-start gap-6">
+                    <i class="fas fa-balance-scale text-5xl text-red-500 mt-2"></i>
+                    <div>
+                        <h3 class="card-title">法律後盾</h3>
+                        <p class="card-content">明確界定內部法務預警介入時機（M/H 級議題），以及外部律師啟動條件（進入仲裁/訴訟程序），確保法律資源精準投放。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 11：預期效益與關鍵績效指標 (KPI) -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">以數據驅動的合約健康度檢視</h2>
+            <div class="flex-1 grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch max-w-7xl mx-auto w-full">
+                
+                <div class="glass-panel h-full flex flex-col justify-center text-center relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-24 h-24 bg-blue-100 rounded-bl-full opacity-50"></div>
+                    <div class="text-6xl font-bold text-blue-600 mb-4 z-10">≥ 95%</div>
+                    <h3 class="card-title z-10">防堵率</h3>
+                    <p class="card-content z-10">H/M 級議題即時登錄率 ≥ 95%</p>
+                </div>
+                
+                <div class="glass-panel h-full flex flex-col justify-center text-center relative overflow-hidden border-2 border-green-400">
+                    <div class="absolute top-0 right-0 w-24 h-24 bg-green-100 rounded-bl-full opacity-50"></div>
+                    <div class="text-6xl font-bold text-green-600 mb-4 z-10">&lt; 10%</div>
+                    <h3 class="card-title text-green-700 z-10">止損率</h3>
+                    <p class="card-content z-10">早期壓制見效，爭議 (Dispute) 轉化率嚴格控制在 10% 以下。</p>
+                </div>
+
+                <div class="glass-panel h-full flex flex-col justify-center text-center relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-24 h-24 bg-red-100 rounded-bl-full opacity-50"></div>
+                    <div class="text-6xl font-bold text-red-600 mb-4 z-10">≥ 60%</div>
+                    <h3 class="card-title z-10">回收率</h3>
+                    <p class="card-content z-10">透過完善的標準化舉證與法務支援，索賠 (Claim) 勝訴或達陣率達 60% 以上。</p>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Slide 12：潛在風險與稽核管控機制 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-12 text-center text-cyan-300">推動阻力預防與內部稽核</h2>
+            <div class="flex-1 flex flex-col gap-6 max-w-5xl mx-auto w-full justify-center">
+                <div class="glass-panel border-l-8 border-l-blue-500">
+                    <h3 class="card-title">專案配合度風險</h3>
+                    <p class="card-content">為避免 SOP 淪為紙上談兵，總部品保 (QAD) <b>每季實施實地例行稽核</b>，抽樣檢查檔案命名、資料夾分類與版本控制，確保機制落地。</p>
+                </div>
+                <div class="glass-panel border-l-8 border-l-red-500">
+                    <h3 class="card-title">重大異常管控</h3>
+                    <p class="card-content">當觸發 H 級重大議題、客戶重大投訴或 KPI 異常時，<b>合約經理立即啟動專案調查</b>，進行根因分析(Root Cause Analysis)。</p>
+                </div>
+                <div class="glass-panel border-l-8 border-l-green-500">
+                    <h3 class="card-title">持續改善 (PDCA)</h3>
+                    <p class="card-content"><b>每月召開合約管理月會</b>，由跨區主管共同追蹤觀察名單 (Watch List)，並於年底進行 SOP 版本滾動修訂。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 13：推動時程與里程碑 -->
+        <div class="slide animated-bg p-12 md:p-20 flex flex-col">
+            <h2 class="text-4xl md:text-5xl font-bold mb-16 text-center text-cyan-300">成熟度演進與落地時程</h2>
+            <div class="flex-1 max-w-6xl mx-auto w-full relative pt-10">
+                <!-- 時間軸背景線 -->
+                <div class="absolute top-1/2 left-0 w-full h-2 bg-white/30 -translate-y-1/2 hidden md:block rounded-full"></div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-10 relative z-10">
+                    
+                    <div class="glass-panel relative flex flex-col items-center text-center">
+                        <div class="absolute -top-8 bg-blue-600 text-white px-6 py-2 rounded-full font-bold text-xl shadow-lg border-2 border-white">2026 Q3</div>
+                        <h3 class="card-title mt-6">標準化啟動</h3>
+                        <p class="card-content text-xl font-bold text-gray-500 mb-2">Level 2</p>
+                        <p class="card-content">SOP 正式發布，啟全線教育訓練與表單工具發放。</p>
+                    </div>
+
+                    <div class="glass-panel relative flex flex-col items-center text-center transform md:-translate-y-8">
+                        <div class="absolute -top-8 bg-red-600 text-white px-6 py-2 rounded-full font-bold text-xl shadow-lg border-2 border-white">2026 Q4</div>
+                        <h3 class="card-title mt-6">全線落地</h3>
+                        <p class="card-content text-xl font-bold text-gray-500 mb-2">Level 3</p>
+                        <p class="card-content">高雄專案先行驗證後，台中、桃園專案全面跟進按 SOP 運作。</p>
+                    </div>
+
+                    <div class="glass-panel relative flex flex-col items-center text-center">
+                        <div class="absolute -top-8 bg-green-600 text-white px-6 py-2 rounded-full font-bold text-xl shadow-lg border-2 border-white">2027 Q2</div>
+                        <h3 class="card-title mt-6">量化管理</h3>
+                        <p class="card-content text-xl font-bold text-gray-500 mb-2">Level 4</p>
+                        <p class="card-content">KPI 儀表板每月穩定產出，預警準確率達 70% 以上。</p>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 14：結論與決策事項（電影級結尾） -->
+        <div class="slide bg-black flex items-center justify-center overflow-hidden">
+            <!-- 全螢幕影片背景 -->
+            <video autoplay loop muted playsinline class="absolute inset-0 w-full h-full object-cover opacity-60">
+                <source src="https://ampere1069.github.io/videos/799395862.346576.mp4" type="video/mp4">
+            </video>
+            
+            <div class="relative z-10 w-full max-w-6xl px-10 flex flex-col items-center">
+                <!-- 呼吸燈文字 -->
+                <h1 class="text-6xl md:text-7xl font-bold text-center mb-12 breathe-text tracking-widest">
+                    感謝收看 / 提請裁示
+                </h1>
+
+                <!-- 決策清單卡片 -->
+                <div class="glass-panel w-full backdrop-blur-xl shadow-2xl px-12 py-10">
+                    <h3 class="text-5xl font-bold text-red-600 mb-10 text-center border-b border-gray-300 pb-6">需要高層支持與決策事項</h3>
+                    
+                    <div class="space-y-8">
+                        <div class="flex items-start gap-6">
+                            <i class="fas fa-file-signature text-4xl text-green-600 mt-2"></i>
+                            <div>
+                                <h4 class="text-3xl font-bold text-black mb-4">【核准】SOP 發布實施</h4>
+                                <p class="text-2xl text-gray-900 leading-relaxed">核定本合約管理作業程序（STE-SOP-CM-001）架構與權責分工表（RACI）。</p>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-start gap-6">
+                            <i class="fas fa-shield-alt text-4xl text-blue-600 mt-2"></i>
+                            <div>
+                                <h4 class="text-3xl font-bold text-black mb-4">【授權】爭議接管權限</h4>
+                                <p class="text-2xl text-gray-900 leading-relaxed">明確授權合約管理中心，於重大案件觸發「爭議轉換」條件時，擁有對外發言與主導權。</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-start gap-6">
+                            <i class="fas fa-user-plus text-4xl text-red-600 mt-2"></i>
+                            <div>
+                                <h4 class="text-3xl font-bold text-black mb-4">【資源】專職人力配置</h4>
+                                <p class="text-2xl text-gray-900 leading-relaxed">核定後續大型專案（如桃園、台中等）配置「專職合約管理專員」的人力增補。</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 互動控制腳本 -->
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        const indicator = document.getElementById('page-indicator');
+        let currentSlideIndex = 0;
+
+        function updateSlide() {
+            slides.forEach((slide, index) => {
+                if (index === currentSlideIndex) {
+                    slide.classList.add('active');
+                    // 當切換幻燈片時，將捲軸重置到頂部
+                    slide.scrollTop = 0;
+                } else {
+                    slide.classList.remove('active');
+                }
+            });
+            indicator.innerText = `${currentSlideIndex + 1} / ${slides.length}`;
+        }
+
+        function nextSlide() {
+            if (currentSlideIndex < slides.length - 1) {
+                currentSlideIndex++;
+                updateSlide();
+            }
+        }
+
+        function prevSlide() {
+            if (currentSlideIndex > 0) {
+                currentSlideIndex--;
+                updateSlide();
+            }
+        }
+
+        function goToSlide(index) {
+            if (index >= 0 && index < slides.length) {
+                currentSlideIndex = index;
+                updateSlide();
+            }
+        }
+
+        // 控制願景圖左右面板的開關
+        function toggleLeftPanel() {
+            const panel = document.getElementById('leftPanel');
+            const btn = document.getElementById('contractBtn');
+            
+            // 切換左側面板的顯示狀態
+            panel.classList.toggle('active');
+            
+            // 點擊後切換按鈕的高亮狀態
+            btn.classList.toggle('bg-cyan-800/60');
+            btn.classList.toggle('text-white');
+            btn.classList.toggle('shadow-[0_0_20px_rgba(34,211,238,0.8)]');
+        }
+
+        function toggleRightPanel() {
+            const panel = document.getElementById('rightPanel');
+            const btn = document.getElementById('qualityBtn');
+            
+            // 切換右側面板的顯示狀態
+            panel.classList.toggle('active');
+            
+            // 點擊後切換按鈕的高亮狀態 (橘色系)
+            btn.classList.toggle('bg-orange-800/60');
+            btn.classList.toggle('text-white');
+            btn.classList.toggle('shadow-[0_0_20px_rgba(251,146,60,0.8)]');
+        }
+
+        // 鍵盤左右鍵控制
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+                nextSlide();
+            } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                prevSlide();
+            }
+        });
+
+        // 初始化
+        updateSlide();
+    </script>
+</body>
+</html>
